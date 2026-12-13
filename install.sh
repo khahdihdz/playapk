@@ -3,7 +3,7 @@
 #   curl -fsSL https://raw.githubusercontent.com/khahdihdz/playapk/main/install.sh | bash
 set -eu
 
-APP_VERSION="1.0.0"
+APP_VERSION="1.1.0"
 GOOPDL_VERSION="2.0.5"
 RAW_BASE="${PLAYAPK_RAW_BASE:-https://raw.githubusercontent.com/khahdihdz/playapk/main}"
 SOURCE_DIR="${PLAYAPK_SOURCE_DIR:-}"

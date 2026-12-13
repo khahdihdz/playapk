@@ -238,18 +238,20 @@ class ShellTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             env = self.base_env(tmp)
             proc = self.run_cmd(["bash", str(ROOT / "playapk.sh"), "--version"], env)
-            self.assertIn("PlayAPK 1.0.0", proc.stdout)
+            self.assertIn("PlayAPK 1.1.0", proc.stdout)
             proc = self.run_cmd(["bash", str(ROOT / "playapk.sh"), "--help"], env)
             self.assertIn("playapk download", proc.stdout)
+            self.assertIn("playapk install", proc.stdout)
 
     def test_menu_shows_and_exits(self):
         with tempfile.TemporaryDirectory() as tmp:
             env = self.base_env(tmp)
             proc = self.run_cmd(["bash", str(ROOT / "playapk.sh")], env,
-                                input_text="9\n\n0\n")
+                                input_text="9\n\n10\n\n\n0\n")
             self.assertEqual(proc.returncode, 0, proc.stdout)
             self.assertIn("Tìm app theo tên", proc.stdout)
             self.assertIn("Giới hạn", proc.stdout)
+            self.assertIn("10. Cài đặt XAPK / APKS / APK từ file", proc.stdout)
 
     def test_install_and_uninstall_fake_prefix(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -272,7 +274,7 @@ class ShellTest(unittest.TestCase):
             self.assertEqual(proc.returncode, 0, proc.stdout)
             self.assertEqual(cfg.read_text(encoding="utf-8"), "COUNTRY=US\n")
             proc = self.run_cmd([str(installed), "--version"], env)
-            self.assertIn("PlayAPK 1.0.0", proc.stdout)
+            self.assertIn("PlayAPK 1.1.0", proc.stdout)
             proc = self.run_cmd([str(installed), "uninstall", "--yes", "--purge"], env)
             self.assertEqual(proc.returncode, 0, proc.stdout)
             self.assertFalse(installed.exists())
@@ -294,7 +296,7 @@ class SelfUpdateTest(unittest.TestCase):
         remote.mkdir()
         (remote / "VERSION").write_text(remote_version + "\n", encoding="utf-8")
         sh = (ROOT / "playapk.sh").read_text(encoding="utf-8")
-        sh = sh.replace('APP_VERSION="1.0.0"', 'APP_VERSION="%s"' % remote_version)
+        sh = sh.replace('APP_VERSION="1.1.0"', 'APP_VERSION="%s"' % remote_version)
         if broken:
             sh += "\nif then fi (\n"
         (remote / "playapk.sh").write_text(sh, encoding="utf-8")
@@ -324,17 +326,17 @@ class SelfUpdateTest(unittest.TestCase):
 
     def test_update_to_newer(self):
         with tempfile.TemporaryDirectory() as tmp:
-            remote, installed, env = self.prepare(tmp, "1.0.1")
+            remote, installed, env = self.prepare(tmp, "1.1.1")
             server, base = self.serve(remote)
             try:
                 proc = self.run_update(installed, env, base)
             finally:
                 server.shutdown()
             self.assertEqual(proc.returncode, 0, proc.stdout)
-            self.assertIn("Đã cập nhật PlayAPK lên bản 1.0.1", proc.stdout)
+            self.assertIn("Đã cập nhật PlayAPK lên bản 1.1.1", proc.stdout)
             proc = subprocess.run([str(installed), "--version"], env=env, text=True,
                                   stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-            self.assertIn("PlayAPK 1.0.1", proc.stdout)
+            self.assertIn("PlayAPK 1.1.1", proc.stdout)
             helper = Path(env["PLAYAPK_DATA_DIR"]) / "playapk.py"
             self.assertTrue(helper.is_file())
             backups = list(Path(env["PLAYAPK_CACHE_DIR"]).glob("*.bak"))
@@ -342,7 +344,7 @@ class SelfUpdateTest(unittest.TestCase):
 
     def test_no_downgrade(self):
         with tempfile.TemporaryDirectory() as tmp:
-            remote, installed, env = self.prepare(tmp, "0.9.0")
+            remote, installed, env = self.prepare(tmp, "1.0.0")
             server, base = self.serve(remote)
             try:
                 proc = self.run_update(installed, env, base)
@@ -350,12 +352,12 @@ class SelfUpdateTest(unittest.TestCase):
                 server.shutdown()
             self.assertEqual(proc.returncode, 0, proc.stdout)
             self.assertIn("không hạ cấp", proc.stdout)
-            self.assertIn('APP_VERSION="1.0.0"',
+            self.assertIn('APP_VERSION="1.1.0"',
                           installed.read_text(encoding="utf-8"))
 
     def test_broken_update_keeps_old(self):
         with tempfile.TemporaryDirectory() as tmp:
-            remote, installed, env = self.prepare(tmp, "1.0.2", broken=True)
+            remote, installed, env = self.prepare(tmp, "1.1.2", broken=True)
             server, base = self.serve(remote)
             try:
                 proc = self.run_update(installed, env, base)
@@ -363,8 +365,197 @@ class SelfUpdateTest(unittest.TestCase):
                 server.shutdown()
             self.assertNotEqual(proc.returncode, 0, proc.stdout)
             self.assertIn("giữ nguyên bản cũ", proc.stdout)
-            self.assertIn('APP_VERSION="1.0.0"',
+            self.assertIn('APP_VERSION="1.1.0"',
                           installed.read_text(encoding="utf-8"))
+
+
+
+class InstallTest(unittest.TestCase):
+    def make_bundle(self, tmp, name="app.xapk", package="com.example.app",
+                    with_obb=True, traversal=False):
+        import zipfile as zf
+        bundle = Path(tmp) / name
+        with zf.ZipFile(str(bundle), "w") as z:
+            z.writestr("base.apk", b"base-apk-content")
+            z.writestr("config.arm64_v8a.apk", b"split-arm-content")
+            z.writestr("split config.vi.apk", b"split-vi-content")
+            if with_obb:
+                z.writestr("main.123.%s.obb" % package, b"obb-content")
+            z.writestr("manifest.json", json.dumps({
+                "package_name": package, "version_name": "1.2.3",
+                "version_code": 123,
+                "expansions": [{"file": "main.123.%s.obb" % package,
+                                "install_path": "Android/obb/%s/main.123.%s.obb"
+                                % (package, package)}]}))
+            if traversal:
+                z.writestr("../evil.apk", b"evil")
+        return bundle
+
+    def make_stub_bin(self, tmp, tools):
+        bin_dir = Path(tmp) / "stubbin"
+        bin_dir.mkdir(exist_ok=True)
+        log = Path(tmp) / "stub.log"
+        scripts = {
+            "rish": '#!/bin/sh\necho "rish $@" >> "%s"\n'
+                    'if [ "$STUB_FAIL" = "1" ]; then echo "Failure [INSTALL_FAILED_UPDATE_INCOMPATIBLE]"; exit 1; fi\n'
+                    'echo Success\n' % log,
+            "adb": '#!/bin/sh\necho "adb $@" >> "%s"\n'
+                   'if [ "$1" = "get-state" ]; then echo device; exit 0; fi\n'
+                   'echo Success\n' % log,
+            "su": '#!/bin/sh\necho "su $@" >> "%s"\n'
+                  'case "$*" in *id*) echo "uid=0(root) gid=0(root)";; *) echo Success;; esac\n' % log,
+            "termux-open": '#!/bin/sh\necho "termux-open $@" >> "%s"\nexit 0\n' % log,
+        }
+        for tool in tools:
+            path = bin_dir / tool
+            path.write_text(scripts[tool], encoding="utf-8")
+            path.chmod(0o755)
+        return bin_dir, log
+
+    def env_with_stubs(self, tmp, bin_dir):
+        return {"PATH": str(bin_dir),
+                "PLAYAPK_CACHE_DIR": str(Path(tmp) / "cache"),
+                "PLAYAPK_OBB_DIR": str(Path(tmp) / "obbroot"),
+                "HOME": str(Path(tmp) / "home")}
+
+    def test_parse_xapk_manifest_base_first(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            bundle = self.make_bundle(tmp)
+            info = playapk.inspect_install_source(str(bundle))
+            self.assertEqual(info["package"], "com.example.app")
+            self.assertEqual(info["version_name"], "1.2.3")
+            self.assertEqual(info["version_code"], "123")
+            self.assertEqual(info["apks"][0]["name"], "base.apk")
+            self.assertEqual(len(info["apks"]), 3)
+            self.assertEqual(len(info["obbs"]), 1)
+
+    def test_parse_apks_and_folder(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            bundle = self.make_bundle(tmp, name="app.apks")
+            info = playapk.inspect_install_source(str(bundle))
+            self.assertEqual(info["kind"], "apks")
+            folder = Path(tmp) / "splits"
+            folder.mkdir()
+            (folder / "config.arm64_v8a.apk").write_bytes(b"split")
+            (folder / "com.example.app-123.apk").write_bytes(b"base")
+            (folder / "manifest.json").write_text(json.dumps(
+                {"package": "com.example.app", "version": "1.2.3"}),
+                encoding="utf-8")
+            info = playapk.inspect_install_source(str(folder))
+            self.assertEqual(info["package"], "com.example.app")
+            self.assertEqual(info["apks"][0]["name"], "com.example.app-123.apk")
+
+    def test_traversal_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            bundle = self.make_bundle(tmp, traversal=True)
+            with self.assertRaises(playapk.PlayAPKError) as ctx:
+                playapk.inspect_install_source(str(bundle))
+            self.assertIn("không an toàn", str(ctx.exception))
+
+    def test_install_rish_success_obb_copied_quoted(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            bundle = self.make_bundle(tmp)
+            bin_dir, log = self.make_stub_bin(tmp, ["rish", "adb", "su", "termux-open"])
+            cfg = make_cfg(tmp)
+            out = io.StringIO()
+            with mock.patch.dict(os.environ, self.env_with_stubs(tmp, bin_dir)), \
+                    redirect_stdout(out):
+                result = playapk.do_install(str(bundle), cfg, yes=True)
+            self.assertTrue(result["success"])
+            self.assertEqual(result["method"], "rish")  # auto uu tien rish
+            text = out.getvalue()
+            self.assertIn("Cài thành công", text)
+            self.assertIn("Đã chép 1 file OBB", text)
+            obb = Path(tmp) / "obbroot" / "com.example.app" / "main.123.com.example.app.obb"
+            self.assertEqual(obb.read_bytes(), b"obb-content")
+            logged = log.read_text(encoding="utf-8")
+            self.assertIn("pm install-multiple -r", logged)
+            self.assertRegex(logged, r"'[^']*split config\.vi\.apk'")
+            self.assertNotIn(" -d ", logged)
+            # Thu muc tam da duoc don sau khi cai xong.
+            cache = Path(tmp) / "cache"
+            leftovers = list(cache.glob("install-*")) if cache.exists() else []
+            self.assertEqual(leftovers, [])
+
+    def test_install_auto_adb_then_root_then_open(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            bundle = self.make_bundle(tmp, with_obb=False)
+            cfg = make_cfg(tmp)
+            for tools, expected in ((["adb"], "adb"), (["su"], "root")):
+                case_tmp = Path(tmp) / expected
+                case_tmp.mkdir()
+                bin_dir, log = self.make_stub_bin(str(case_tmp), tools)
+                with mock.patch.dict(os.environ,
+                                     self.env_with_stubs(tmp, bin_dir)), \
+                        redirect_stdout(io.StringIO()):
+                    result = playapk.do_install(str(bundle), cfg, yes=True)
+                self.assertEqual(result["method"], expected)
+                self.assertTrue(result["success"])
+                self.assertIn("install-multiple -r",
+                              log.read_text(encoding="utf-8"))
+
+    def test_install_open_not_fake_success(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            bundle = self.make_bundle(tmp)
+            bin_dir, log = self.make_stub_bin(tmp, ["termux-open"])
+            cfg = make_cfg(tmp)
+            out = io.StringIO()
+            with mock.patch.dict(os.environ, self.env_with_stubs(tmp, bin_dir)), \
+                    redirect_stdout(out):
+                result = playapk.do_install(str(bundle), cfg, yes=True)
+            self.assertFalse(result["success"])
+            self.assertTrue(result["transferred"])
+            text = out.getvalue()
+            self.assertIn("Đã chuyển file cho trình cài đặt", text)
+            self.assertNotIn("Cài thành công", text)
+            self.assertIn("termux-open", log.read_text(encoding="utf-8"))
+            self.assertFalse((Path(tmp) / "obbroot").exists())
+
+    def test_install_signature_error_mapped(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            bundle = self.make_bundle(tmp, name="FAILME.xapk", with_obb=False)
+            bin_dir, _log = self.make_stub_bin(tmp, ["rish"])
+            cfg = make_cfg(tmp)
+            out = io.StringIO()
+            env = self.env_with_stubs(tmp, bin_dir)
+            env["STUB_FAIL"] = "1"
+            with mock.patch.dict(os.environ, env), \
+                    redirect_stdout(out):
+                with self.assertRaises(playapk.PlayAPKError) as ctx:
+                    playapk.do_install(str(bundle), cfg, yes=True)
+            self.assertIn("chữ ký khác", str(ctx.exception))
+            self.assertIn("không tự gỡ", str(ctx.exception))
+            self.assertIn("INSTALL_FAILED_UPDATE_INCOMPATIBLE", str(ctx.exception))
+
+    def test_candidates_scan_and_pick_number(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = make_cfg(tmp)
+            download = Path(cfg["DOWNLOAD_DIR"])
+            download.mkdir(parents=True)
+            bundle = self.make_bundle(str(download), name="newest.xapk")
+            old = download / "old.apk"
+            old.write_bytes(b"old")
+            os.utime(old, (1000000000, 1000000000))
+            bin_dir, _log = self.make_stub_bin(tmp, ["rish"])
+            answers = iter(["1", "y"])
+            out = io.StringIO()
+            with mock.patch.dict(os.environ, self.env_with_stubs(tmp, bin_dir)), \
+                    redirect_stdout(out):
+                result = playapk.do_install_pick(
+                    cfg, input_fn=lambda prompt="": next(answers))
+            self.assertTrue(result["success"])
+            self.assertIn("newest.xapk", out.getvalue())
+            candidates = playapk.find_install_candidates(cfg)
+            self.assertEqual(candidates[0]["name"], "newest.xapk")
+
+    def test_build_install_command_quoting(self):
+        argv = playapk.build_install_command(
+            "rish", ["/tmp/a b/base.apk", "/tmp/a b/split'x.apk"], "/tmp/x.xapk")
+        self.assertEqual(argv[:2], ["rish", "-c"])
+        self.assertIn("pm install-multiple -r '/tmp/a b/base.apk'", argv[2])
+        self.assertIn("split", argv[2])
+        argv = playapk.build_install_command("adb", ["/tmp/a b/base.apk"], "/tmp/x")
+        self.assertEqual(argv, ["adb", "install-multiple", "-r", "/tmp/a b/base.apk"])
 
 
 if __name__ == "__main__":

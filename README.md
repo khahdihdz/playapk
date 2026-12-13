@@ -42,6 +42,7 @@ Menu chính tiếng Việt:
 7. Kiểm tra cấu hình và kết nối
 8. Kiểm tra cập nhật script và tự cập nhật từ GitHub
 9. Hướng dẫn sử dụng và giới hạn
+10. Cài đặt XAPK / APKS / APK từ file
 
 Lệnh dòng lệnh:
 
@@ -52,6 +53,9 @@ playapk info com.zing.zalo           # xem thông tin app
 playapk download com.zing.zalo       # tải app
 playapk download https://play.google.com/store/apps/details?id=com.zing.zalo
 playapk download com.a com.b -o ~/storage/downloads/PlayAPK
+playapk install ~/storage/downloads/app.xapk   # cài XAPK/APKS/APK từ file
+playapk install app.apks --method rish         # ép phương thức: auto/rish/adb/root/open
+playapk install ~/storage/downloads/PlayAPK/com.example.app_1.0 --yes
 playapk history                      # lịch sử đã tải
 playapk check-update                 # kiểm tra bản mới của script
 playapk update [--force]             # tự cập nhật script
@@ -73,6 +77,25 @@ Cài đặt app có nhiều file split: dùng SAI (Split APKs Installer) chọn 
 
 Cấu hình lưu tại `~/.config/playapk/config` (quyền 600), lịch sử tại `~/.local/share/playapk/history.tsv`.
 
+## Cài đặt XAPK / APKS / APK từ file
+
+Chọn mục **10** trong menu: PlayAPK quét các file `.xapk`/`.apks`/`.apk` gần nhất trong thư mục tải (`Download/PlayAPK`) và thư mục `Download`, liệt kê kèm dung lượng + thời gian để chọn bằng số, hoặc dán đường dẫn file/thư mục thủ công. Dùng dòng lệnh:
+
+```bash
+playapk install <file.xapk|file.apks|file.apk|thư-mục-chứa-split> [--method auto|rish|adb|root|open] [--yes]
+```
+
+Trước khi cài, PlayAPK phân tích gói (base APK + split APK + OBB, package/phiên bản nếu gói có `manifest.json`), hiển thị danh sách file và phương thức sẽ dùng rồi hỏi xác nhận (trừ khi có `--yes`). Gói zip được kiểm tra chống path traversal/symlink trước khi giải nén vào thư mục tạm `~/.cache/playapk/install-*`; cài xong thư mục tạm được dọn, khi lỗi sẽ giữ lại và in đường dẫn để kiểm tra.
+
+Phương thức cài theo thứ tự `auto`:
+
+1. **rish/Shizuku** — `pm install-multiple -r` qua Shizuku, cần Shizuku đang chạy và Termux đã được cấp quyền.
+2. **adb** — `adb install-multiple -r`, cần `adb get-state` trả về `device` (ví dụ gỡ lỗi không dây).
+3. **root** — `su -c pm install-multiple -r`, cần máy đã root.
+4. **open** — chuyển file gốc cho SAI/trình cài XAPK xử lý qua `termux-open`; PlayAPK không kiểm chứng được kết quả theo cách này và không chép OBB.
+
+Giới hạn: Termux không tự cài split APK được nếu không có Shizuku (rish)/adb/root — không có các thứ đó thì cần SAI hoặc trình cài XAPK/APKS, PlayAPK không hứa cài trực tiếp 100%. Nếu gói có OBB và cài APK thành công bằng rish/adb/root, PlayAPK chép OBB vào `Android/obb/<package>/`; không ghi được sẽ báo rõ đường dẫn đích để chép tay. Nếu app đã cài trên máy có chữ ký khác, Android sẽ từ chối cài đè (`INSTALL_FAILED_UPDATE_INCOMPATIBLE`): muốn cài bản này phải gỡ bản cũ trước và sẽ mất dữ liệu của app; PlayAPK không tự gỡ app.
+
 ## Cập nhật và gỡ cài đặt
 
 - Cập nhật: chọn mục 8 trong menu hoặc chạy `playapk update`. Script chỉ cập nhật khi có bản mới hơn (không hạ cấp trừ khi dùng `--force`), kiểm tra cú pháp và số phiên bản trước khi thay file, sao lưu bản cũ vào `~/.cache/playapk/`.
@@ -91,8 +114,8 @@ Giới hạn cần biết:
 
 ## Trạng thái kiểm chứng
 
-- Đã kiểm chứng: lấy token ẩn danh thành công với quốc gia VN; toàn bộ test tự động (mock backend, không gọi mạng thật) đạt, gồm tách package từ link Play, cấu hình, lịch sử, manifest + SHA-256, tải giả lập nhiều file, lỗi app trả phí, cài/gỡ và tự cập nhật với máy chủ local.
-- Chưa kiểm chứng: tải thật một APK từ Google Play trên điện thoại. Môi trường phát triển bị proxy chặn kết nối tới máy chủ Google Play (403) nên chưa tải thật được file nào từ đó. Bước test đầu tiên trên điện thoại: cài bằng lệnh một dòng ở trên, rồi tải một app miễn phí nhỏ, ví dụ `playapk download com.kolehoenicke.apkextractor`, và kiểm tra thư mục `Download/PlayAPK`.
+- Đã kiểm chứng: lấy token ẩn danh thành công với quốc gia VN; toàn bộ test tự động (mock backend, không gọi mạng thật) đạt, gồm tách package từ link Play, cấu hình, lịch sử, manifest + SHA-256, tải giả lập nhiều file, lỗi app trả phí, phân tích/cài giả lập XAPK/APKS (chống path traversal, chọn phương thức rish/adb/root/open, chép OBB), cài/gỡ và tự cập nhật với máy chủ local.
+- Chưa kiểm chứng: tải thật một APK từ Google Play và cài thật XAPK/APKS trên điện thoại. Môi trường phát triển bị proxy chặn kết nối tới máy chủ Google Play (403) nên chưa tải thật được file nào từ đó. Bước test đầu tiên trên điện thoại: cài bằng lệnh một dòng ở trên, rồi tải một app miễn phí nhỏ, ví dụ `playapk download com.kolehoenicke.apkextractor`, và kiểm tra thư mục `Download/PlayAPK`.
 
 ## Phát triển
 

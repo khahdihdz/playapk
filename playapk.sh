@@ -3,7 +3,7 @@
 # Backend: goopdl (Python, trong venv) + Aurora anonymous token dispenser.
 set -u
 
-APP_VERSION="1.0.0"
+APP_VERSION="1.1.0"
 GOOPDL_VERSION="2.0.5"
 RAW_BASE="${PLAYAPK_RAW_BASE:-https://raw.githubusercontent.com/khahdihdz/playapk/main}"
 
@@ -110,7 +110,7 @@ run_py() {
     echo "Lỗi: không tìm thấy Python. Trên Termux hãy chạy: pkg install -y python" >&2
     return 1
   }
-  PLAYAPK_CONFIG_DIR="$CONFIG_DIR" PLAYAPK_DATA_DIR="$DATA_DIR" "$py" "$helper" "$@"
+  PLAYAPK_CONFIG_DIR="$CONFIG_DIR" PLAYAPK_DATA_DIR="$DATA_DIR" PLAYAPK_CACHE_DIR="$CACHE_DIR" "$py" "$helper" "$@"
 }
 
 pause_menu() {
@@ -142,6 +142,7 @@ print_menu() {
  7. Kiểm tra cấu hình và kết nối
  8. Kiểm tra cập nhật script
  9. Hướng dẫn sử dụng và giới hạn
+10. Cài đặt XAPK / APKS / APK từ file
  0. Thoát
 
 Thư mục tải: $DOWNLOAD_DIR
@@ -191,6 +192,10 @@ menu_download_many() {
     return 0
   fi
   run_py download "${items[@]}"
+}
+
+menu_install() {
+  run_py install --pick
 }
 
 menu_history() {
@@ -335,7 +340,10 @@ menu_help() {
 - App có nhiều file split APK: cài bằng SAI (Split APKs Installer)
   chọn cả thư mục của app, hoặc dùng adb install-multiple trên máy tính.
 - App có file OBB: chép .obb vào Android/obb/<package>/ trước khi mở app.
-- Lệnh dòng lệnh: playapk search/info/download/history/check-update/
+- Menu 10: cài đặt XAPK/APKS/APK từ file (quét file gần nhất trong
+  thư mục tải và Download, chọn bằng số hoặc dán đường dẫn).
+  Lệnh tương đương: playapk install <file> [--method auto|rish|adb|root|open] [--yes]
+- Lệnh dòng lệnh: playapk search/info/download/install/history/check-update/
   update/uninstall/--help/--version. Gõ playapk --help để xem chi tiết.
 
 === Giới hạn ===
@@ -347,6 +355,11 @@ menu_help() {
 - Nếu bị giới hạn tần suất (429), hãy đợi vài phút rồi thử lại.
 - Tải được file không đồng nghĩa cài được bằng một lần bấm nếu app
   gồm split APK/OBB, xem hướng dẫn cài ở trên.
+- Cài XAPK/APKS (menu 10): Termux không tự cài split APK được nếu
+  không có Shizuku (rish), adb hoặc root. Không có các thứ đó,
+  PlayAPK sẽ chuyển file cho SAI/trình cài XAPK xử lý qua termux-open
+  và không kiểm chứng được kết quả. Khác chữ ký với bản đang cài thì
+  phải gỡ bản cũ trước (mất dữ liệu); PlayAPK không tự gỡ app.
 EOF
 }
 
@@ -601,6 +614,9 @@ Cách dùng:
   playapk download com.zing.zalo       Tải app
   playapk download <link-google-play>  Tải từ link Google Play
   playapk download com.a com.b -o DIR  Tải nhiều app vào thư mục DIR
+  playapk install <file.xapk>          Cài XAPK/APKS/APK từ file
+  playapk install <file> --method rish Ép phương thức cài (auto/rish/adb/root/open)
+  playapk install <thư-mục-split> --yes Cài thư mục split, không hỏi xác nhận
   playapk history                      Lịch sử đã tải
   playapk check-update                 Kiểm tra bản mới của script
   playapk update [--force]             Tự cập nhật script từ GitHub
@@ -616,7 +632,7 @@ EOF
 main_menu() {
   while true; do
     print_menu
-    printf '\nChọn mục (0-9): '
+    printf '\nChọn mục (0-10): '
     local choice
     if ! read -r choice; then
       echo ""
@@ -641,9 +657,10 @@ main_menu() {
         esac
         ;;
       9) menu_help; pause_menu ;;
+      10) menu_install; pause_menu ;;
       0|q) echo "Tạm biệt anh, hẹn gặp lại!"; return 0 ;;
       "") ;;
-      *) echo "Lựa chọn không hợp lệ, hãy nhập số từ 0 đến 9."; pause_menu ;;
+      *) echo "Lựa chọn không hợp lệ, hãy nhập số từ 0 đến 10."; pause_menu ;;
     esac
   done
 }
@@ -673,7 +690,7 @@ case "${1:-}" in
     do_uninstall "$@"
     exit $?
     ;;
-  search|info|download|history|check)
+  search|info|download|install|history|check)
     run_py "$@"
     exit $?
     ;;
