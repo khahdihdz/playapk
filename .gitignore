@@ -1,0 +1,16 @@
+# Cau hinh, lich su, token va file da tai: khong bao gio commit
+config
+history.tsv
+*.apk
+*.obb
+*.xapk
+*.apks
+*.part
+manifest.json
+__pycache__/
+*.pyc
+.venv/
+venv/
+*.bak
+*.muse-github-snapshot-sync.json
+*.muse-github-snapshot-sync.json.tmp-*
